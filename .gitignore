@@ -11,3 +11,6 @@ game-backend-template/
 supabase/functions/.env.local
 supabase/.branches/
 supabase/migrations/*.wal
+
+# GameFlow SDK addon (installed by tools/get_gameflow_sdk.sh)
+/addons/gameflow/

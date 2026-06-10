@@ -2,9 +2,6 @@ extends Node2D
 
 const PLAYER_SCENE = preload("res://scenes/player.tscn")
 const ENEMY_SCENE  = preload("res://scenes/enemy.tscn")
-const AGONES_SCENE = preload("res://addons/agones/agones_sdk.gd")
-
-var _agones = null  # AgonesSDK instance (untyped to avoid conflict with Node.ready signal)
 
 var survival_time: float  = 0.0
 var spawn_interval: float = 1.5
@@ -16,7 +13,6 @@ var surrendering: bool    = false
 
 ## Server-side per-player damage cooldown (seconds).
 var damage_cooldown: Dictionary = {}
-var health_timer: float = 0.0
 
 @onready var players_node: Node2D      = $Players
 @onready var enemies_node: Node2D      = $Enemies
@@ -34,10 +30,9 @@ func _ready() -> void:
 
 	if multiplayer.is_server():
 		if _is_dedicated_server():
-			# Signal Agones that this server is ready to receive players.
-			_agones = AGONES_SCENE.new()
-			add_child(_agones)
-			_agones.ready()
+			# Signal GameFlow that this server is ready to receive players;
+			# automatic health reporting starts here.
+			GameFlowManager.mark_ready()
 		else:
 			# Local host: the host is also a player.
 			_spawn_player(1)
@@ -61,8 +56,14 @@ func _request_spawn() -> void:
 
 
 func _on_player_connected(id: int) -> void:
-	if _agones:
-		_agones.player_connect(str(id))
+	if not _is_dedicated_server():
+		return
+	var res: GameFlowResult = await GameFlowManager.track(str(id))
+	if res.code == GameFlowResult.SERVER_FULL:
+		print("[Game] Server full (capacity %d); kicking peer %d" % [res.capacity, id])
+		var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+		if peer:
+			peer.disconnect_peer(id)
 
 
 func _spawn_player(id: int) -> void:
@@ -75,7 +76,11 @@ func _spawn_player(id: int) -> void:
 
 
 func _is_dedicated_server() -> bool:
-	return "--server" in OS.get_cmdline_args() or DisplayServer.get_name() == "headless"
+	return (
+		"--server" in OS.get_cmdline_args()
+		or "--server" in OS.get_cmdline_user_args()
+		or DisplayServer.get_name() == "headless"
+	)
 
 
 func _remove_player(id: int) -> void:
@@ -83,8 +88,8 @@ func _remove_player(id: int) -> void:
 	if player:
 		player.queue_free()
 	damage_cooldown.erase(id)
-	if _agones:
-		_agones.player_disconnect(str(id))
+	if _is_dedicated_server():
+		GameFlowManager.untrack(str(id))
 
 
 func _physics_process(delta: float) -> void:
@@ -93,12 +98,8 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server() or game_over:
 		return
 
-	# Agones health ping every 5 seconds.
-	health_timer += delta
-	if health_timer >= 5.0:
-		health_timer = 0.0
-		if _agones:
-			_agones.health()
+	# (Health reporting is automatic: the GameFlow SDK heartbeats on its own
+	# after mark_ready().)
 
 	# Pause all game logic until the first player connects.
 	if players_node.get_child_count() == 0:
@@ -200,8 +201,8 @@ func _show_game_over(time: int) -> void:
 	game_over = true
 	game_over_label.text = "GAME OVER\nSurvived: %d seconds\n\nPress ESC to return to menu" % time
 	game_over_label.visible = true
-	if multiplayer.is_server() and _agones:
-		_agones.shutdown()
+	if multiplayer.is_server():
+		GameFlowManager.shutdown()
 
 
 func _update_hud() -> void:

@@ -10,12 +10,26 @@ func _ready() -> void:
 	SupabaseManager.auth_complete.connect(_on_auth_complete, CONNECT_ONE_SHOT)
 	SupabaseManager.auth_failed.connect(_on_auth_failed, CONNECT_ONE_SHOT)
 
-	if "--server" in OS.get_cmdline_args():
+	if _is_dedicated_server():
 		_start_dedicated_server()
 
 
+func _is_dedicated_server() -> bool:
+	return (
+		"--server" in OS.get_cmdline_args()
+		or "--server" in OS.get_cmdline_user_args()
+		or DisplayServer.get_name() == "headless"
+	)
+
+
 func _start_dedicated_server() -> void:
-	NetworkManager.host_game(NetworkManager.DEFAULT_PORT)
+	# Connect to the GameFlow runtime first: on the platform it provides the
+	# port to listen on; off-platform it falls back to simulated local mode.
+	var res: GameFlowResult = await GameFlowManager.start()
+	if not res.ok:
+		get_tree().quit(1)
+		return
+	NetworkManager.host_game(GameFlowManager.server_port(NetworkManager.DEFAULT_PORT))
 	# call_deferred avoids modifying the scene tree during _ready.
 	get_tree().change_scene_to_file.call_deferred("res://scenes/game.tscn")
 

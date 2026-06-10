@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.6", "GL Compatibility")
 [autoload]
 
 NetworkManager="*res://scripts/network_manager.gd"
+GameFlowManager="*res://scripts/gameflow_manager.gd"
 Supabase="*res://addons/supabase/Supabase/supabase.gd"
 SupabaseManager="*res://scripts/supabase_manager.gd"
 
